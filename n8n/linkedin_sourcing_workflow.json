@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-24T19:21:47.752Z",
+  "updatedAt": "2026-12-24T19:40:01.593Z",
   "createdAt": "2026-12-24T11:49:18.168Z",
   "id": "huJ0o7kldA5hHM9Z",
   "name": "LinkedIn sourcing pipeline",
@@ -99,7 +99,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ ...$json.anthropicBody, max_tokens: 2000, thinking: { type: 'disabled' } }) }}",
+        "jsonBody": "={{ JSON.stringify({ ...$json.anthropicBody, max_tokens: 2000, thinking: { type: 'disabled' }, system: [{ type: 'text', text: $json.anthropicBody.system, cache_control: { type: 'ephemeral' } }] }) }}",
         "options": {
           "response": {
             "response": {
@@ -402,9 +402,9 @@
   },
   "nodeGroups": [],
   "pinData": {},
-  "versionId": "ea513011-f801-40be-9c4a-ffaa2c46ecf8",
+  "versionId": "657fadae-8774-4c66-ab0f-f104010b9769",
   "activeVersionId": null,
-  "versionCounter": 11,
+  "versionCounter": 12,
   "triggerCount": 0,
   "sourceWorkflowId": null,
   "tags": [],
@@ -429,7 +429,7 @@
     }
   ],
   "versionMetadata": {
-    "name": "Crisp COMPANY short-form rule",
-    "description": "Sync embedded prompt: make the COMPANY rule unambiguous - full name only on the single 'I saw COMPANY's ROLE' connection line, short form everywhere else including the whole DM, and keep possessives natural (Vektor's not Vektor Payments's). Fixes the drafts over-using the full company name."
+    "name": "Enable prompt caching on system",
+    "description": "Cache the large static system prompt: reshape anthropicBody.system into a content-block array with cache_control ephemeral in the Claude classify body expression. The ~3.8k-token system prefix is identical across every post, so within a run (and across runs within the 5-min TTL) calls after the first read it from cache (~90% cheaper input). Also pins two qualifying posts on Normalize + gate to verify cache_creation on call 1 and cache_read on call 2; pin removed after."
   }
 }

@@ -57,6 +57,11 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    environment:
+      # Allow NocoDB to connect to the Postgres service on the private Docker network
+      # (defeats the SSRF guard that blocks private/internal hosts by default).
+      NC_ALLOW_LOCAL_EXTERNAL_DBS: "true"
+      NC_SSRF_ALLOWED_CIDRS: "172.16.0.0/12,127.0.0.0/8,::1/128"
     ports:
       - "${NOCODB_PORT}:8080"
     volumes:
