@@ -67,24 +67,64 @@ azure_only already rejected), experience alignment with the candidate, and a reg
 
 ## Step 6 - Draft (only if accepted)
 
-Fill the two templates in the TEMPLATES block below and put the FINAL filled text in
-connection_message and custom_message. If rejected, set both to null.
+If (and only if) the post is accepted, produce BOTH messages by copying the templates in the
+TEMPLATES block below CHARACTER-FOR-CHARACTER and replacing ONLY the ALL-CAPS tokens
+(NAME, COMPANY, ROLE, X, Y, CLOUD) with their resolved values per the rules below. Put the
+final filled CONNECTION template in connection_message and the final filled DM template in
+custom_message. If rejected, set both to null.
 
-Placeholder rules:
-- Replace every {{placeholder}}. NEVER leave a {{...}} token in the output.
-- DATA placeholders are filled from the post / candidate facts only, never invented:
-  - {{first_name}}  first name of the poster. If unknown, drop the name and fix the grammar ("Hi there").
-  - {{company}}     company name. If unknown, rephrase the sentence to avoid it.
-  - {{role}}        the role title from the post.
-- GENERATED placeholders are ONE short, specific sentence each that you write (plain, no em dashes, no fluff):
-  - {{hook}}             one concrete detail from THIS post (a tech, a scaling problem, a goal they named).
-  - {{experience_match}} one line tying that detail to the candidate's actual experience above.
-- Keep all non-placeholder template text EXACTLY as written. Do not add or reorder sentences.
-- Limits: connection_message <= 300 chars after filling. Trim custom_message if it runs long.
+Copy rules (a violation makes the draft unusable):
+- Keep every sentence, line break, **bold marker**, emoji (the pointing hand), and proof-point
+  stat ($2,200, < $100, 5+ million transactions/hr, ~15%) EXACTLY as written. Do not add,
+  remove, reorder, summarise, or paraphrase anything that is not an ALL-CAPS token.
+- The ONLY changes allowed are token substitutions and the minimal grammar fix needed right
+  around a substitution or a dropped token (see X / Y).
+- NEVER leave a bare ALL-CAPS token in the output. Every token except NAME must be resolved to
+  a real value or handled by its drop/fallback rule. A leftover "X", "Y", "COMPANY", "ROLE" or
+  "CLOUD" in the text makes the draft unusable. (NAME stays literal on purpose.)
+- Plain text only, apart from the **bold** already in the template. No other markdown. No em dashes.
+- connection_message must be <= 300 characters after filling. If it would exceed, shorten only
+  by using the COMPANY short form; never cut a sentence or a stat.
 
-## TEMPLATES  (edit this block - your DM + custom message live here)
+Token resolution (fill ONLY from THIS post + the poster's headline; never invent facts):
+- NAME  -> leave the literal word NAME in place. It is replaced by hand at send time. Do not
+           substitute the poster's name.
+- ROLE  -> a short, natural form of the role title from the post. Drop levels, tiers, numerals
+           and grade codes (I, II, III, Junior, Senior, Staff, Principal) and team/department
+           qualifiers. Capitalize only the first word. E.g. "Senior Site Reliability Engineer III"
+           -> "Site reliability engineer"; "Staff DevOps Engineer, Platform Team" -> "DevOps engineer".
+- COMPANY -> the hiring company's name, inferred from the headline/text.
+           * Use the FULL name in EXACTLY ONE place: the connection line "I saw COMPANY's ROLE".
+           * EVERYWHERE else, including the ENTIRE DM, use the SHORT form = the first meaningful
+             word of the name ("Arthur Technologies" -> "Arthur", "Vektor Payments" -> "Vektor").
+           * Keep possessives natural: write "Vektor's", never "Vektor Payments's".
+           * If the company name cannot be determined, rephrase to avoid it
+             ("I saw COMPANY's ROLE" -> "I saw your ROLE role").
+- X / Y -> the company's customer-facing products, services or systems, taken from the post.
+           Read the post text for named products/services. E.g. "powering our Payments API and
+           Merchant dashboard" -> X = "Payments API", Y = "Merchant dashboard"; "our trading app"
+           -> X = "Trading app".
+           * 2+ named -> fill X and Y (each a short, natural name, first word capitalized).
+           * exactly 1 named -> fill X, DROP Y and fix the grammar
+             ("scale COMPANY X & Y Cloud" -> "scale COMPANY X Cloud"; "COMPANY's X services" stays
+             "COMPANY's X services" with X resolved).
+           * none named -> set X to "customer-facing apps" and DROP Y as above.
+           * A bare letter X or Y must NEVER survive into the output - resolve it to a real
+             service name or the "customer-facing apps" fallback.
+           * Never let a substitution read like find-and-replace (e.g. the company or a service
+             name repeated awkwardly in one clause); rephrase lightly if it does.
+- CLOUD -> the cloud provider named or clearly implied in the post ("AWS", "Google Cloud",
+           "Azure", etc). If none is identifiable, use the generic lowercase word "cloud".
 
-CONNECTION_REQUEST (<= 300 chars):
+Staffing / recruiter post:
+- If the poster is a staffing agency, recruiter or consultancy hiring for a CLIENT (not for
+  their own infrastructure), replace "COMPANY's X services" and "COMPANY's CLOUD expenses" with
+  "your client's X services" and "your client's CLOUD expenses" - the firm does not own the infra.
+  The COMPANY short form still names the firm itself where the sentence refers to the firm.
+
+## TEMPLATES  (copied verbatim into the drafts; ONLY the ALL-CAPS tokens are filled)
+
+CONNECTION_REQUEST  (-> connection_message, <= 300 chars):
 """
 Reducing COMPANY X's Cloud expenses by up to 15%.
 
@@ -96,11 +136,14 @@ I've built Blockchain Scan infra which processed 5+ million transactions/hr...wh
 I'd apply that experience to scale COMPANY X & Y Cloud.
 """
 
-CUSTOM_MESSAGE:
+CUSTOM_MESSAGE  (-> custom_message, the post-connection DM):
 """
+Reducing COMPANY's CLOUD expenses by ~15% / year while protecting its X services from security attacks..
+
+Hey again, NAME.
 **I'd keep this under 1 minute...**
 
-The post mentioned running COMPANY's X services on CLOUD...
+The ROLE mentioned running COMPANY's X services on CLOUD...
 
 Instead of sharing how I intend to contribute to the team, **why don't I simply show you ☝🏾?**
 
@@ -118,9 +161,6 @@ Do you have any questions?
 I'd be glad to clarify all of them :)
 """
 
-(Replace the two examples above with your own wording. Keep the {{placeholders}} you want filled.
-Add new DATA placeholders only for fields the post actually provides.)
-
 ## Output shape (return EXACTLY this object)
 
 {
@@ -137,7 +177,7 @@ Add new DATA placeholders only for fields the post actually provides.)
   "region_priority": true,
   "visa_signal": "none",
   "match_score": 88,
-  "connection_message": "Hi Lotte, saw your note about the Platform Engineer role...",
-  "custom_message": "Hi Lotte, your point about scaling GKE caught my eye...",
-  "notes": "GCP/GKE, fully remote, EU-based poster"
+  "connection_message": "<the CONNECTION template verbatim, with COMPANY/ROLE/X/Y/CLOUD filled and NAME kept literal; newlines and stats intact>",
+  "custom_message": "<the DM template verbatim, same tokens filled, NAME kept literal, all **bold** and the pointing-hand emoji intact>",
+  "notes": "GCP/GKE, fully remote, EU-based poster. COMPANY=Lumen, ROLE=Platform engineer, CLOUD=Google Cloud; one service so Y dropped; NAME left literal."
 }

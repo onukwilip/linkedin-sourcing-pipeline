@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS posts (
   role_title          text,
   content             text,                       -- raw post text
   post_date           date,
+  posted_at           timestamptz,                -- full post timestamp; drives the incremental watermark
 
   -- classifier output
   remote_type         text,                       -- fully_remote | remote_mentioned | hybrid_remote_ok | onsite | restricted
@@ -66,6 +67,7 @@ CREATE INDEX IF NOT EXISTS posts_status_idx       ON posts (status);
 CREATE INDEX IF NOT EXISTS posts_score_idx        ON posts (match_score DESC);
 CREATE INDEX IF NOT EXISTS posts_region_prio_idx  ON posts (region_priority);
 CREATE INDEX IF NOT EXISTS posts_fingerprint_idx  ON posts (content_fingerprint);
+CREATE INDEX IF NOT EXISTS posts_posted_at_idx    ON posts (posted_at DESC);
 
 -- ---------------------------------------------------------------------------
 -- messages: the two editable drafts per post

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS rejected_posts (
   role_title          text,
   content             text,
   post_date           date,
+  posted_at           timestamptz,                -- full post timestamp; drives the incremental watermark
 
   -- classifier output (why it was dropped + its scoring)
   remote_type         text,
@@ -57,6 +58,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS rejected_dedup_key_uidx ON rejected_posts (ded
 CREATE INDEX IF NOT EXISTS rejected_status_idx    ON rejected_posts (status);
 CREATE INDEX IF NOT EXISTS rejected_score_idx     ON rejected_posts (match_score DESC);
 CREATE INDEX IF NOT EXISTS rejected_post_urn_idx  ON rejected_posts (post_urn);
+CREATE INDEX IF NOT EXISTS rejected_posted_at_idx ON rejected_posts (posted_at DESC);
 
 -- the pre-Claude dedup lookup matches on post_urn in both tables; index it there too
 CREATE INDEX IF NOT EXISTS posts_post_urn_idx ON posts (post_urn);

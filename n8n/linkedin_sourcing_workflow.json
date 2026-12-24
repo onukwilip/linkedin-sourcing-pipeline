@@ -1,5 +1,11 @@
 {
+  "updatedAt": "2026-12-24T19:21:47.752Z",
+  "createdAt": "2026-12-24T11:49:18.168Z",
+  "id": "huJ0o7kldA5hHM9Z",
   "name": "LinkedIn sourcing pipeline",
+  "description": null,
+  "active": false,
+  "isArchived": false,
   "nodes": [
     {
       "parameters": {
@@ -15,17 +21,23 @@
       "name": "Schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.1,
-      "position": [0, 0]
+      "position": [
+        0,
+        0
+      ]
     },
     {
       "parameters": {
-        "jsCode": "// Reads pipeline config from env and builds the Apify actor input.\nconst days = parseInt($env.POST_MAX_AGE_DAYS || '3', 10);\nconst since = new Date(Date.now() - days * 86400000).toISOString();\nconst keywords = ($env.SEARCH_KEYWORDS || 'hiring DevOps')\n  .split(',').map(s => s.trim()).filter(Boolean);\nconst maxResults = parseInt($env.MAX_RESULTS || '250', 10);\n// NOTE: verify these field names against the harvestapi/linkedin-post-search input schema.\nconst apifyBody = {\n  searchQueries: keywords,\n  postedLimitDate: since,  // only posts newer than now - POST_MAX_AGE_DAYS\n  sortBy: 'date',\n  maxPosts: maxResults,\n};\nreturn [{ json: { apifyBody } }];\n"
+        "jsCode": "// Build the Apify actor input: boolean query(ies) + incremental watermark date.\n// NOTE: LinkedIn post search caps a query that contains AND at ~6 terms (7+ returns 0),\n// so keep each query small. Split SEARCH_QUERY on ||| to run several in one pass; dedup\n// (ON CONFLICT + the pre-Claude lookup) removes any overlap between them.\nconst raw = ($env.SEARCH_QUERY && $env.SEARCH_QUERY.trim())\n  ? $env.SEARCH_QUERY\n  : ($env.SEARCH_KEYWORDS || 'hiring DevOps').split(',').map(s => s.trim()).filter(Boolean).join(' OR ');\nconst searchQueries = raw.split('|||').map(s => s.trim()).filter(Boolean);\nconst since = $json.since;  // from Get watermark: newest posted_at seen - buffer, floored at POST_MAX_AGE_DAYS\nconst maxResults = parseInt($env.MAX_RESULTS || '250', 10);\nconst apifyBody = {\n  searchQueries,            // one entry by default; more if ||| is used\n  postedLimitDate: since,   // only fetch posts newer than the watermark\n  sortBy: 'date',\n  maxPosts: maxResults,     // per query (x N if you split with |||)\n};\nreturn [{ json: { apifyBody, since, searchQueries } }];\n"
       },
       "id": "44215ee0-dcea-43c3-ace8-de03a5f0d608",
       "name": "Build inputs",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [224, 0]
+      "position": [
+        224,
+        0
+      ]
     },
     {
       "parameters": {
@@ -46,37 +58,23 @@
       "name": "Apify search",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [448, 0]
+      "position": [
+        448,
+        0
+      ]
     },
     {
       "parameters": {
-        "jsCode": "// Flatten the Apify dataset response, map to canonical fields, keyword-gate.\nconst inputItems = $input.all();\nlet posts = [];\nfor (const it of inputItems) {\n  const d = it.json;\n  if (Array.isArray(d)) posts.push(...d);\n  else if (d && Array.isArray(d.items)) posts.push(...d.items);\n  else posts.push(d);\n}\nconst HIRING = /\\b(hiring|we['’]?re hiring|join (our|the) team|looking for|dm me|reach out|apply)\\b/i;\nconst ROLE = /\\b(devops|sre|site reliability|platform engineer|cloud engineer|infrastructure|infra engineer|kubernetes|terraform)\\b/i;\nconst NEG = /\\b(open to work|#opentowork|seeking|looking for (a|my) (next|new) role)\\b/i;\nconst out = [];\nfor (const p of posts) {\n  if (!p) continue;\n  // field names verified against harvestapi/linkedin-post-search output schema\n  const content = p.content || p.text || p.postText || '';\n  if (!content || NEG.test(content) || !HIRING.test(content) || !ROLE.test(content)) continue;\n  const author = p.author || {};\n  out.push({ json: {\n    post_url: p.linkedinUrl || null,\n    post_urn: p.id ? ('urn:li:activity:' + p.id) : null,\n    poster_profile_url: author.linkedinUrl || null,\n    author_name: author.name || null,\n    author_headline: author.info || null,\n    company: null,\n    content,\n    post_date: (p.postedAt && p.postedAt.date) || null,\n    location: null,\n    source: $env.APIFY_ACTOR_ID || 'apify',\n  }});\n}\nreturn out;\n"
+        "jsCode": "// Flatten the Apify dataset response, map to canonical fields, keyword-gate.\nconst inputItems = $input.all();\nlet posts = [];\nfor (const it of inputItems) {\n  const d = it.json;\n  if (Array.isArray(d)) posts.push(...d);\n  else if (d && Array.isArray(d.items)) posts.push(...d.items);\n  else posts.push(d);\n}\nconst HIRING = /\\b(hiring|we['’]?re hiring|join (our|the) team|looking for|dm me|reach out|apply)\\b/i;\nconst ROLE = /\\b(devops|sre|site reliability|platform engineer|cloud engineer|infrastructure|infra engineer|kubernetes|terraform)\\b/i;\nconst NEG = /\\b(open to work|#opentowork|seeking|looking for (a|my) (next|new) role)\\b/i;\nconst out = [];\nfor (const p of posts) {\n  if (!p) continue;\n  const content = p.content || p.text || p.postText || '';\n  if (!content || NEG.test(content) || !HIRING.test(content) || !ROLE.test(content)) continue;\n  const author = p.author || {};\n  const ts = (p.postedAt && p.postedAt.date) || null;\n  out.push({ json: {\n    post_url: p.linkedinUrl || null,\n    post_urn: p.id ? ('urn:li:activity:' + p.id) : null,\n    poster_profile_url: author.linkedinUrl || null,\n    author_name: author.name || null,\n    author_headline: author.info || null,\n    company: null,\n    content,\n    post_date: ts,\n    posted_at: ts,\n    location: null,\n    source: $env.APIFY_ACTOR_ID || 'apify',\n  }});\n}\nreturn out;\n"
       },
       "id": "56b10979-07b1-4418-9084-997377457a1e",
       "name": "Normalize + gate",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [656, 0]
-    },
-    {
-      "parameters": {
-        "operation": "executeQuery",
-        "query": "SELECT $1::text AS post_urn, $2::text AS post_url, $3::text AS poster_profile_url, $4::text AS author_name, $5::text AS author_headline, $6::text AS company, $7::text AS content, $8::date AS post_date, $9::text AS location, $10::text AS source WHERE ($1 IS NULL OR $1 = '') OR (NOT EXISTS (SELECT 1 FROM posts WHERE post_urn = $1) AND NOT EXISTS (SELECT 1 FROM rejected_posts WHERE post_urn = $1));",
-        "options": {
-          "queryReplacement": "={{ [$json.post_urn, $json.post_url, $json.poster_profile_url, $json.author_name, $json.author_headline, $json.company, $json.content, $json.post_date, $json.location, $json.source] }}"
-        }
-      },
-      "id": "9bc93a84-0412-4fdf-9b69-d46269b9e3e0",
-      "name": "Dedup lookup",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.4,
-      "position": [864, 0],
-      "credentials": {
-        "postgres": {
-          "id": "VVeufQvSfjmVIXIr",
-          "name": "Postgres account"
-        }
-      }
+      "position": [
+        656,
+        0
+      ]
     },
     {
       "parameters": {
@@ -101,7 +99,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\"model\": ($env.ANTHROPIC_MODEL || 'claude-haiku-5-5'), \"max_tokens\": 1024, \"system\": \"You classify and draft outreach for ONE LinkedIn hiring post. Return ONE JSON object only, no prose, no code fences.\\n\\nCANDIDATE: Platform/Cloud/DevOps engineer. Core: GCP+GKE (strongest), AWS multi-cloud, Kubernetes (certified), Terraform, Jenkins/CI-CD, platform engineering, blockchain infra.\\n\\nREJECT (is_hiring_post=false, give reject_reason) if: open-to-work/candidate self-promo, reshared formal ad with no personal hiring call, bait/course/staffing spam, or not a hiring post.\\nREJECT if role is not DevOps/Platform/Cloud/Infrastructure/SRE (or clear synonym).\\ncloud_focus: gcp|aws|multi|azure_only|unclear. If Azure is the ONLY cloud named -> azure_only=true and REJECT. unclear (no cloud named) does NOT reject.\\nHandle negation/synonyms: 'no Azure needed', 'not hiring anymore', GCP=Google Cloud=GKE, IaC=Terraform.\\n\\nremote_type: fully_remote | remote_mentioned | hybrid_remote_ok | onsite | restricted. onsite REJECT. restricted (remote tied to location/timezone/language/visa) REJECT. Compulsory hybrid with no fully-remote option REJECT. visa_signal: none|sponsorship_offered|visa_restricted (visa_restricted REJECT).\\nremote_rank: 1 fully_remote, 2 remote+strong experience match, 3 merely mentions remote.\\n\\nposter_region from location/headline/text. Priority set US,UK,CA,SG,AE,SA,NL -> region_priority=true. NEVER reject on region; residence is a guess.\\n\\nmatch_score 0-100 combining remote fit, cloud fit (GCP/AWS highest), experience alignment, and +10..15 region boost. Rejected posts score 0.\\n\\nIf accepted, draft in the candidate's voice: plain, direct, no fluff, no em dashes. connection_message <=300 chars referencing the post. custom_message ties ONE concrete thing from the post to ONE piece of the candidate's experience and asks to talk. If rejected, both null.\\n\\nReturn EXACTLY: {\\\"is_hiring_post\\\":bool,\\\"reject_reason\\\":str|null,\\\"role_title\\\":str,\\\"company\\\":str,\\\"cloud_focus\\\":str,\\\"azure_only\\\":bool,\\\"remote_type\\\":str,\\\"remote_rank\\\":int,\\\"remote_restriction\\\":str|null,\\\"poster_region\\\":str,\\\"region_priority\\\":bool,\\\"visa_signal\\\":str,\\\"match_score\\\":number,\\\"connection_message\\\":str|null,\\\"custom_message\\\":str|null,\\\"notes\\\":str}\\n(Full authoritative version: prompts/classifier_system_prompt.md - paste it here to replace this condensed one.)\", \"messages\": [{\"role\": \"user\", \"content\": ('Post JSON:\\n' + JSON.stringify($json))}]}) }}",
+        "jsonBody": "={{ JSON.stringify({ ...$json.anthropicBody, max_tokens: 2000, thinking: { type: 'disabled' } }) }}",
         "options": {
           "response": {
             "response": {
@@ -114,20 +112,80 @@
       "name": "Claude classify",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1072, 0]
+      "position": [
+        1072,
+        0
+      ]
     },
     {
       "parameters": {
-        "jsCode": "// Runs once per item. Parse Claude's JSON verdict and tag qualified vs rejected.\nconst resp = $json;\nlet text = '';\ntry { text = (resp.content || []).map(c => c.text).join(''); } catch (e) { text = ''; }\nlet v;\ntry { v = JSON.parse(text); } catch (e) { return null; }  // skip unparseable\nconst post = $('Dedup lookup').item.json;\nconst qualified = !!v.is_hiring_post && !v.reject_reason && !v.azure_only && !['onsite','restricted'].includes(v.remote_type);\nreturn { json: { ...post, ...v, qualified } };\n",
+        "jsCode": "// Runs once per item. Parse Claude's JSON verdict and tag qualified vs rejected.\nconst resp = $json;\nlet text = '';\ntry { text = (resp.content || []).filter(c => c.type === 'text').map(c => c.text).join(''); } catch (e) { text = ''; }\ntext = (text || '').trim();\nif (text.startsWith('```')) text = text.replace(/^```(json)?/i, '').replace(/```$/, '').trim();\nlet v;\ntry { v = JSON.parse(text); } catch (e) { return null; }  // skip unparseable\nconst post = $('Dedup lookup').item.json;\nconst qualified = !!v.is_hiring_post && !v.reject_reason && !v.azure_only && !['onsite','restricted'].includes(v.remote_type);\nreturn { json: { ...post, ...v, qualified } };\n",
         "mode": "runOnceForEachItem"
       },
       "id": "16713647-0d1a-497d-8240-ea8995869678",
       "name": "Parse classifier",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1280, 0]
+      "position": [
+        1280,
+        0
+      ]
     },
     {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (INSERT INTO posts (post_urn, post_url, poster_profile_url, author_name, author_headline, company, role_title, content, post_date, remote_type, remote_rank, location, poster_region, region_priority, visa_signal, cloud_focus, match_score, classifier_notes, source, posted_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$22) ON CONFLICT (dedup_key) DO NOTHING RETURNING id) INSERT INTO messages (post_id, connection_message, custom_message) SELECT id, $20, $21 FROM ins ON CONFLICT (post_id) DO NOTHING;",
+        "options": {
+          "queryReplacement": "={{ [$json.post_urn, $json.post_url, $json.poster_profile_url, $json.author_name, $json.author_headline, $json.company, $json.role_title, $json.content, $json.post_date, $json.remote_type, $json.remote_rank, $json.location, $json.poster_region, $json.region_priority, $json.visa_signal, $json.cloud_focus, $json.match_score, $json.notes, $json.source, $json.connection_message, $json.custom_message, $json.posted_at] }}"
+        }
+      },
+      "id": "5005dad9-7bde-4abe-8d8d-e9dee916ff9f",
+      "name": "Insert post",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [
+        1696,
+        -128
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "VVeufQvSfjmVIXIr",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "9bc93a84-0412-4fdf-9b69-d46269b9e3e0",
+      "name": "Dedup lookup",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [
+        864,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT $1::text AS post_urn, $2::text AS post_url, $3::text AS poster_profile_url, $4::text AS author_name, $5::text AS author_headline, $6::text AS company, $7::text AS content, $8::date AS post_date, $9::text AS location, $10::text AS source, $11::timestamptz AS posted_at WHERE ($1 IS NULL OR $1 = '') OR (NOT EXISTS (SELECT 1 FROM posts WHERE post_urn = $1) AND NOT EXISTS (SELECT 1 FROM rejected_posts WHERE post_urn = $1));",
+        "options": {
+          "queryReplacement": "={{ [$json.post_urn, $json.post_url, $json.poster_profile_url, $json.author_name, $json.author_headline, $json.company, $json.content, $json.post_date, $json.location, $json.source, $json.posted_at] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "VVeufQvSfjmVIXIr",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "e02a1d48-e783-4ba2-8158-75db7c9876b0",
+      "name": "Qualified?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1488,
+        0
+      ],
       "parameters": {
         "conditions": {
           "combinator": "and",
@@ -149,88 +207,229 @@
             }
           ]
         }
-      },
-      "id": "e02a1d48-e783-4ba2-8158-75db7c9876b0",
-      "name": "Qualified?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.4,
-      "position": [1488, 0]
-    },
-    {
-      "parameters": {
-        "operation": "executeQuery",
-        "query": "WITH ins AS (INSERT INTO posts (post_urn, post_url, poster_profile_url, author_name, author_headline, company, role_title, content, post_date, remote_type, remote_rank, location, poster_region, region_priority, visa_signal, cloud_focus, match_score, classifier_notes, source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT (dedup_key) DO NOTHING RETURNING id) INSERT INTO messages (post_id, connection_message, custom_message) SELECT id, $20, $21 FROM ins ON CONFLICT (post_id) DO NOTHING;",
-        "options": {
-          "queryReplacement": "={{ [$json.post_urn, $json.post_url, $json.poster_profile_url, $json.author_name, $json.author_headline, $json.company, $json.role_title, $json.content, $json.post_date, $json.remote_type, $json.remote_rank, $json.location, $json.poster_region, $json.region_priority, $json.visa_signal, $json.cloud_focus, $json.match_score, $json.notes, $json.source, $json.connection_message, $json.custom_message] }}"
-        }
-      },
-      "id": "5005dad9-7bde-4abe-8d8d-e9dee916ff9f",
-      "name": "Insert post",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.4,
-      "position": [1696, -128],
-      "credentials": {
-        "postgres": {
-          "id": "VVeufQvSfjmVIXIr",
-          "name": "Postgres account"
-        }
       }
     },
     {
-      "parameters": {
-        "operation": "executeQuery",
-        "query": "INSERT INTO rejected_posts (post_urn, post_url, poster_profile_url, author_name, author_headline, company, role_title, content, post_date, remote_type, remote_rank, location, poster_region, region_priority, visa_signal, cloud_focus, azure_only, match_score, reject_reason, classifier_notes, source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) ON CONFLICT (dedup_key) DO NOTHING;",
-        "options": {
-          "queryReplacement": "={{ [$json.post_urn, $json.post_url, $json.poster_profile_url, $json.author_name, $json.author_headline, $json.company, $json.role_title, $json.content, $json.post_date, $json.remote_type, $json.remote_rank, $json.location, $json.poster_region, $json.region_priority, $json.visa_signal, $json.cloud_focus, $json.azure_only, $json.match_score, $json.reject_reason, $json.notes, $json.source] }}"
-        }
-      },
       "id": "d6ac7838-9785-4c57-a5ca-49447ae9c5f0",
       "name": "Insert rejected",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.4,
-      "position": [1696, 128],
+      "position": [
+        1696,
+        128
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO rejected_posts (post_urn, post_url, poster_profile_url, author_name, author_headline, company, role_title, content, post_date, remote_type, remote_rank, location, poster_region, region_priority, visa_signal, cloud_focus, azure_only, match_score, reject_reason, classifier_notes, source, posted_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) ON CONFLICT (dedup_key) DO NOTHING;",
+        "options": {
+          "queryReplacement": "={{ [$json.post_urn, $json.post_url, $json.poster_profile_url, $json.author_name, $json.author_headline, $json.company, $json.role_title, $json.content, $json.post_date, $json.remote_type, $json.remote_rank, $json.location, $json.poster_region, $json.region_priority, $json.visa_signal, $json.cloud_focus, $json.azure_only, $json.match_score, $json.reject_reason, $json.notes, $json.source, $json.posted_at] }}"
+        }
+      },
       "credentials": {
         "postgres": {
           "id": "VVeufQvSfjmVIXIr",
           "name": "Postgres account"
         }
       }
+    },
+    {
+      "id": "1c563255-ecf0-4780-a0d7-fe659ce0906d",
+      "name": "Get watermark",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [
+        224,
+        -190
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT to_char(GREATEST((SELECT MAX(posted_at) FROM (SELECT posted_at FROM posts UNION ALL SELECT posted_at FROM rejected_posts) t) - make_interval(hours => $1::int), now() - make_interval(days => $2::int)) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS since;",
+        "options": {
+          "queryReplacement": "={{ [parseInt($env.WATERMARK_BUFFER_HOURS || '12', 10), parseInt($env.POST_MAX_AGE_DAYS || '3', 10)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "VVeufQvSfjmVIXIr",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "4ec43110-f6f3-4c09-b894-17871fe5f04d",
+      "name": "Build Claude request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        968,
+        180
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Build the Anthropic request for ONE post. The system prompt below is the full\n// authoritative classifier + drafter spec, kept in sync with\n// prompts/classifier_system_prompt.md. Its output feeds the Claude HTTP node.\nconst post = $json;\nconst system = `You classify and draft outreach for a single LinkedIn hiring post.\n\nYou receive one post (author, headline, company, text, URL, date, poster location if present).\nYou return ONE JSON object, nothing else. No prose, no markdown fences.\n\n## Candidate (the person doing the outreach)\n\nPlatform / Cloud / DevOps engineer. Core stack: GCP and GKE (strongest), AWS multi-cloud,\nKubernetes (certified), Terraform, Jenkins and CI/CD, platform engineering, blockchain\ninfrastructure. Certified in Kubernetes, Google Cloud, and Azure. Builds self-serve\ninfra-provisioning platforms and large-scale data/indexing systems on Kubernetes.\n\n## Step 1 - Is this a genuine individual hiring post?\n\nAccept: an individual (recruiter, founder, CTO, CEO, engineer) saying they are hiring and\ninviting direct contact (\"we're hiring X, DM me / email me / apply here\").\n\nReject (set is_hiring_post=false, give reject_reason) if it is:\n- an \"open to work\" / #opentowork post, a candidate advertising themselves\n- a reshared formal job ad with no personal hiring call\n- engagement bait, course/bootcamp promo, staffing-agency spam\n- not a hiring post at all\n\n## Step 2 - Role + cloud filter\n\nReject if the role is NOT one of: DevOps, Platform, Cloud, Infrastructure, SRE\n(or an obvious synonym: Site Reliability, Infra Engineer, Cloud/Platform Engineer, etc).\n\nCloud focus:\n- \"gcp\" if GCP/Google Cloud/GKE is primary\n- \"aws\" if AWS is primary\n- \"multi\" if GCP/AWS plus others\n- \"azure_only\" if Azure is the ONLY cloud named with no AWS/GCP  -> set azure_only=true and REJECT\n- \"unclear\" if no cloud named (do not reject on this alone)\n\nHandle negation and synonyms: \"no Azure needed\", \"not hiring anymore\", \"GCP = Google Cloud = GKE\",\n\"IaC = Terraform\". Do not treat a negated requirement as a requirement.\n\n## Step 3 - Remote filter (the hard gate)\n\nSet remote_type:\n- \"fully_remote\"      explicitly fully remote, no location tie\n- \"remote_mentioned\"  says remote but not clearly \"fully\"\n- \"hybrid_remote_ok\"  hybrid WITH a real fully-remote option\n- \"onsite\"            strictly in office  -> REJECT\n- \"restricted\"        remote BUT tied to a location, timezone, language, or visa  -> REJECT\n\nAlso REJECT compulsory hybrid with no fully-remote option.\nvisa_signal: none | sponsorship_offered | visa_restricted (visa_restricted -> reject).\n\nremote_rank (lower is better):\n- 1 = fully_remote\n- 2 = remote with strong experience match to the candidate above\n- 3 = merely mentions remote\n\n## Step 4 - Region (rank, never exclude)\n\nInfer poster_region from location / headline / text. Priority set: US, UK, CA, SG, AE, SA, NL.\nSet region_priority=true if poster_region is in that set, else false. NEVER reject on region.\nResidence is a guess, not ground truth.\n\n## Step 5 - Score\n\nmatch_score 0-100, combine: remote fit (fully_remote highest), cloud fit (GCP/AWS highest,\nazure_only already rejected), experience alignment with the candidate, and a region boost\n(+10 to +15 if region_priority). Rejected posts still return a score of 0.\n\n## Step 6 - Draft (only if accepted)\n\nIf (and only if) the post is accepted, produce BOTH messages by copying the templates in the\nTEMPLATES block below CHARACTER-FOR-CHARACTER and replacing ONLY the ALL-CAPS tokens\n(NAME, COMPANY, ROLE, X, Y, CLOUD) with their resolved values per the rules below. Put the\nfinal filled CONNECTION template in connection_message and the final filled DM template in\ncustom_message. If rejected, set both to null.\n\nCopy rules (a violation makes the draft unusable):\n- Keep every sentence, line break, **bold marker**, emoji (the pointing hand), and proof-point\n  stat ($2,200, < $100, 5+ million transactions/hr, ~15%) EXACTLY as written. Do not add,\n  remove, reorder, summarise, or paraphrase anything that is not an ALL-CAPS token.\n- The ONLY changes allowed are token substitutions and the minimal grammar fix needed right\n  around a substitution or a dropped token (see X / Y).\n- NEVER leave a bare ALL-CAPS token in the output. Every token except NAME must be resolved to\n  a real value or handled by its drop/fallback rule. A leftover \"X\", \"Y\", \"COMPANY\", \"ROLE\" or\n  \"CLOUD\" in the text makes the draft unusable. (NAME stays literal on purpose.)\n- Plain text only, apart from the **bold** already in the template. No other markdown. No em dashes.\n- connection_message must be <= 300 characters after filling. If it would exceed, shorten only\n  by using the COMPANY short form; never cut a sentence or a stat.\n\nToken resolution (fill ONLY from THIS post + the poster's headline; never invent facts):\n- NAME  -> leave the literal word NAME in place. It is replaced by hand at send time. Do not\n           substitute the poster's name.\n- ROLE  -> a short, natural form of the role title from the post. Drop levels, tiers, numerals\n           and grade codes (I, II, III, Junior, Senior, Staff, Principal) and team/department\n           qualifiers. Capitalize only the first word. E.g. \"Senior Site Reliability Engineer III\"\n           -> \"Site reliability engineer\"; \"Staff DevOps Engineer, Platform Team\" -> \"DevOps engineer\".\n- COMPANY -> the hiring company's name, inferred from the headline/text.\n           * Use the FULL name in EXACTLY ONE place: the connection line \"I saw COMPANY's ROLE\".\n           * EVERYWHERE else, including the ENTIRE DM, use the SHORT form = the first meaningful\n             word of the name (\"Arthur Technologies\" -> \"Arthur\", \"Vektor Payments\" -> \"Vektor\").\n           * Keep possessives natural: write \"Vektor's\", never \"Vektor Payments's\".\n           * If the company name cannot be determined, rephrase to avoid it\n             (\"I saw COMPANY's ROLE\" -> \"I saw your ROLE role\").\n- X / Y -> the company's customer-facing products, services or systems, taken from the post.\n           Read the post text for named products/services. E.g. \"powering our Payments API and\n           Merchant dashboard\" -> X = \"Payments API\", Y = \"Merchant dashboard\"; \"our trading app\"\n           -> X = \"Trading app\".\n           * 2+ named -> fill X and Y (each a short, natural name, first word capitalized).\n           * exactly 1 named -> fill X, DROP Y and fix the grammar\n             (\"scale COMPANY X & Y Cloud\" -> \"scale COMPANY X Cloud\"; \"COMPANY's X services\" stays\n             \"COMPANY's X services\" with X resolved).\n           * none named -> set X to \"customer-facing apps\" and DROP Y as above.\n           * A bare letter X or Y must NEVER survive into the output - resolve it to a real\n             service name or the \"customer-facing apps\" fallback.\n           * Never let a substitution read like find-and-replace (e.g. the company or a service\n             name repeated awkwardly in one clause); rephrase lightly if it does.\n- CLOUD -> the cloud provider named or clearly implied in the post (\"AWS\", \"Google Cloud\",\n           \"Azure\", etc). If none is identifiable, use the generic lowercase word \"cloud\".\n\nStaffing / recruiter post:\n- If the poster is a staffing agency, recruiter or consultancy hiring for a CLIENT (not for\n  their own infrastructure), replace \"COMPANY's X services\" and \"COMPANY's CLOUD expenses\" with\n  \"your client's X services\" and \"your client's CLOUD expenses\" - the firm does not own the infra.\n  The COMPANY short form still names the firm itself where the sentence refers to the firm.\n\n## TEMPLATES  (copied verbatim into the drafts; ONLY the ALL-CAPS tokens are filled)\n\nCONNECTION_REQUEST  (-> connection_message, <= 300 chars):\n\"\"\"\nReducing COMPANY X's Cloud expenses by up to 15%.\n\nHi NAME,\nI saw COMPANY's ROLE.\n\nI've built Blockchain Scan infra which processed 5+ million transactions/hr...while cutting Cloud expenses from $2,200 to < $100.\n\nI'd apply that experience to scale COMPANY X & Y Cloud.\n\"\"\"\n\nCUSTOM_MESSAGE  (-> custom_message, the post-connection DM):\n\"\"\"\nReducing COMPANY's CLOUD expenses by ~15% / year while protecting its X services from security attacks..\n\nHey again, NAME.\n**I'd keep this under 1 minute...**\n\nThe ROLE mentioned running COMPANY's X services on CLOUD...\n\nInstead of sharing how I intend to contribute to the team, **why don't I simply show you ☝🏾?**\n\n\nI took the initiative to **share 2 proposals which explain how COMPANY could run its X services** on CLOUD Kubernetes, **while saving up to ~15% per year in Cloud costs**.\n\nCheck out the system design proposals shared above ☝🏾\n\n\nPS. Please, I'd appreciate it if you could **share the system designs with the COMPANY engineering team**...\n\nThe design proposals will **still benefit COMPANY irrespective of my involvement**.\n\nDo you have any questions?\nI'd be glad to clarify all of them :)\n\"\"\"\n\n## Output shape (return EXACTLY this object)\n\n{\n  \"is_hiring_post\": true,\n  \"reject_reason\": null,\n  \"role_title\": \"Senior Platform Engineer\",\n  \"company\": \"Acme Cloud\",\n  \"cloud_focus\": \"gcp\",\n  \"azure_only\": false,\n  \"remote_type\": \"fully_remote\",\n  \"remote_rank\": 1,\n  \"remote_restriction\": null,\n  \"poster_region\": \"NL\",\n  \"region_priority\": true,\n  \"visa_signal\": \"none\",\n  \"match_score\": 88,\n  \"connection_message\": \"<the CONNECTION template verbatim, with COMPANY/ROLE/X/Y/CLOUD filled and NAME kept literal; newlines and stats intact>\",\n  \"custom_message\": \"<the DM template verbatim, same tokens filled, NAME kept literal, all **bold** and the pointing-hand emoji intact>\",\n  \"notes\": \"GCP/GKE, fully remote, EU-based poster.\"\n}`;\nreturn { json: { anthropicBody: {\n  model: $env.ANTHROPIC_MODEL || 'claude-haiku-5-5',\n  max_tokens: 1500,\n  system,\n  messages: [{ role: 'user', content: 'Post JSON: ' + JSON.stringify(post) }]\n} } };\n"
+      }
     }
   ],
   "connections": {
-    "Schedule": {
-      "main": [[{ "node": "Build inputs", "type": "main", "index": 0 }]]
-    },
     "Build inputs": {
-      "main": [[{ "node": "Apify search", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Apify search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Apify search": {
-      "main": [[{ "node": "Normalize + gate", "type": "main", "index": 0 }]]
-    },
-    "Normalize + gate": {
-      "main": [[{ "node": "Dedup lookup", "type": "main", "index": 0 }]]
-    },
-    "Dedup lookup": {
-      "main": [[{ "node": "Claude classify", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Normalize + gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Claude classify": {
-      "main": [[{ "node": "Parse classifier", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Parse classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize + gate": {
+      "main": [
+        [
+          {
+            "node": "Dedup lookup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Parse classifier": {
-      "main": [[{ "node": "Qualified?", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Qualified?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Qualified?": {
       "main": [
-        [{ "node": "Insert post", "type": "main", "index": 0 }],
-        [{ "node": "Insert rejected", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Insert post",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insert rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Get watermark",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get watermark": {
+      "main": [
+        [
+          {
+            "node": "Build inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedup lookup": {
+      "main": [
+        [
+          {
+            "node": "Build Claude request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude request": {
+      "main": [
+        [
+          {
+            "node": "Claude classify",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     }
   },
-  "active": false,
   "settings": {
     "executionOrder": "v1",
     "binaryMode": "separate",
     "availableInMCP": true
   },
-  "tags": []
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "ea513011-f801-40be-9c4a-ffaa2c46ecf8",
+  "activeVersionId": null,
+  "versionCounter": 11,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-12-24T11:49:18.170Z",
+      "createdAt": "2026-12-24T11:49:18.170Z",
+      "role": "workflow:owner",
+      "workflowId": "huJ0o7kldA5hHM9Z",
+      "projectId": "k9sI37zMbkD3xSDW",
+      "project": {
+        "updatedAt": "2026-12-24T11:36:20.830Z",
+        "createdAt": "2026-12-24T11:22:29.748Z",
+        "id": "k9sI37zMbkD3xSDW",
+        "name": "Prince Onukwili <onukwilip@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "0b1f3a68-aed4-442f-89ae-b49aad0268db"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": "Crisp COMPANY short-form rule",
+    "description": "Sync embedded prompt: make the COMPANY rule unambiguous - full name only on the single 'I saw COMPANY's ROLE' connection line, short form everywhere else including the whole DM, and keep possessives natural (Vektor's not Vektor Payments's). Fixes the drafts over-using the full company name."
+  }
 }
