@@ -1,0 +1,65 @@
+# Self-hosted stack: Postgres (store) + n8n (orchestrator) + NocoDB (dashboard).
+# Everything runs on one Docker network. Postgres is the single shared DB that
+# n8n writes and NocoDB reads/edits.
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: lsp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # schema + least-privilege role, applied once on first start
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: lsp-n8n
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: ${N8N_BLOCK_ENV_ACCESS_IN_NODE}
+      # pass pipeline config into n8n expressions as $env.*
+      APIFY_TOKEN: ${APIFY_TOKEN}
+      APIFY_ACTOR_ID: ${APIFY_ACTOR_ID}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL}
+      SEARCH_KEYWORDS: ${SEARCH_KEYWORDS}
+      POST_MAX_AGE_DAYS: ${POST_MAX_AGE_DAYS}
+      MAX_RESULTS: ${MAX_RESULTS}
+      PRIORITY_REGIONS: ${PRIORITY_REGIONS}
+    ports:
+      - "${N8N_PORT}:5678"
+    volumes:
+      - n8ndata:/home/node/.n8n
+
+  nocodb:
+    image: nocodb/nocodb:latest
+    container_name: lsp-nocodb
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${NOCODB_PORT}:8080"
+    volumes:
+      - nocodbdata:/usr/app/data
+
+volumes:
+  pgdata:
+  n8ndata:
+  nocodbdata:
