@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS posts (
                             lower(coalesce(author_name,'')) || '|' ||
                             lower(coalesce(role_title,''))  || '|' ||
                             lower(coalesce(company,''))     || '|' ||
-                            coalesce(post_date::text,'')
+                            coalesce((post_date - DATE '2000-01-01')::text,'')
                           ),
                           'sha256'
                         )

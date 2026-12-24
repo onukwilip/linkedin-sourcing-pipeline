@@ -84,3 +84,16 @@ The actor bills per result returned. To keep test runs to cents:
   date filter, so you'd post-filter and eat some stale rows).
 - Add X/Twitter and Hacker News "Who is hiring" as extra sources feeding the same `posts` table.
 - Move the dashboard to a thin Streamlit app if the NocoDB grid feels cramped for editing long drafts.
+
+## Costs
+
+**The one thing to internalize before you bump `MAX_RESULTS`:** billing is **per post returned**, and `maxPosts` is **per search query**. You have 5 keywords, so:
+
+> cost/run ≈ `MAX_RESULTS` × 5 keywords × $0.002
+
+| `MAX_RESULTS` | Posts/run | Cost/run | If run daily |
+|---|---|---|---|
+| 2 (now) | ~10 | $0.02 | ~$0.60/mo |
+| 10 | ~50 | $0.10 | ~$3/mo |
+| 50 | ~250 | $0.50 | ~$15/mo |
+| 250 (your original default) | ~1,250 | **$2.50** | **~$75/mo** |

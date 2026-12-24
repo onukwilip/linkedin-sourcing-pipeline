@@ -86,12 +86,36 @@ Placeholder rules:
 
 CONNECTION_REQUEST (<= 300 chars):
 """
-Hi {{first_name}}, saw your post about the {{role}} role at {{company}}. {{hook}} Would love to connect.
+Reducing COMPANY X's Cloud expenses by up to 15%.
+
+Hi NAME,
+I saw COMPANY's ROLE.
+
+I've built Blockchain Scan infra which processed 5+ million transactions/hr...while cutting Cloud expenses from $2,200 to < $100.
+
+I'd apply that experience to scale COMPANY X & Y Cloud.
 """
 
 CUSTOM_MESSAGE:
 """
-Hi {{first_name}}, your note on {{hook}} stood out. {{experience_match}} Open to a quick chat about the {{role}} role?
+**I'd keep this under 1 minute...**
+
+The post mentioned running COMPANY's X services on CLOUD...
+
+Instead of sharing how I intend to contribute to the team, **why don't I simply show you ☝🏾?**
+
+
+I took the initiative to **share 2 proposals which explain how COMPANY could run its X services** on CLOUD Kubernetes, **while saving up to ~15% per year in Cloud costs**.
+
+Check out the system design proposals shared above ☝🏾
+
+
+PS. Please, I'd appreciate it if you could **share the system designs with the COMPANY engineering team**...
+
+The design proposals will **still benefit COMPANY irrespective of my involvement**.
+
+Do you have any questions?
+I'd be glad to clarify all of them :)
 """
 
 (Replace the two examples above with your own wording. Keep the {{placeholders}} you want filled.

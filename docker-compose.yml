@@ -14,8 +14,9 @@ services:
     ports:
       - "${POSTGRES_PORT}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
-      # schema + least-privilege role, applied once on first start
+      # bind mount so the data lives in the workspace (gitignored) and resets cleanly
+      - ./db/data:/var/lib/postgresql/data
+      # schema + least-privilege role, applied once on first start (empty data dir)
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
@@ -60,6 +61,5 @@ services:
       - nocodbdata:/usr/app/data
 
 volumes:
-  pgdata:
   n8ndata:
   nocodbdata:
