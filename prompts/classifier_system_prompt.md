@@ -23,8 +23,10 @@ Reject (set is_hiring_post=false, give reject_reason) if it is:
 
 ## Step 2 - Role + cloud filter
 
-Reject if the role is NOT one of: DevOps, Platform, Cloud, Infrastructure, SRE
+Reject (set reject_reason) if the role is NOT one of: DevOps, Platform, Cloud, Infrastructure, SRE
 (or an obvious synonym: Site Reliability, Infra Engineer, Cloud/Platform Engineer, etc).
+Analytics/Data, Backend/Full-stack, Mobile, QA/Test, Recruiter and Project/Program roles are
+NOT a match - reject them even when the post mentions cloud tools in passing.
 
 Cloud focus:
 - "gcp" if GCP/Google Cloud/GKE is primary
@@ -45,7 +47,9 @@ Set remote_type:
 - "onsite"            strictly in office  -> REJECT
 - "restricted"        remote BUT tied to a location, timezone, language, or visa  -> REJECT
 
-Also REJECT compulsory hybrid with no fully-remote option.
+A candidate restriction such as "USA-based only", "must reside in X", a timezone or a language
+requirement => remote_type = "restricted" (NOT fully_remote / hybrid_remote_ok). A compulsory
+hybrid with no fully-remote option => remote_type = "onsite". Both are rejections.
 visa_signal: none | sponsorship_offered | visa_restricted (visa_restricted -> reject).
 
 remote_rank (lower is better):
@@ -64,6 +68,19 @@ Residence is a guess, not ground truth.
 match_score 0-100, combine: remote fit (fully_remote highest), cloud fit (GCP/AWS highest,
 azure_only already rejected), experience alignment with the candidate, and a region boost
 (+10 to +15 if region_priority). Rejected posts still return a score of 0.
+
+## Rejection contract (applies to EVERY rejection, Steps 1-3)
+
+Whenever you reject a post for ANY reason - not a genuine hiring post (Step 1), wrong role or
+azure_only (Step 2), or onsite / restricted / compulsory-hybrid / visa (Step 3) - you MUST, in
+the SAME output object:
+- set reject_reason to a short non-null string naming the reason,
+- set match_score to 0,
+- set connection_message to null and custom_message to null.
+
+Only a post you ACCEPT (reject_reason stays null) may have match_score > 0 and filled drafts.
+A rejected post must NEVER carry a draft, and an accepted post must ALWAYS carry both drafts.
+These two facts are the source of truth the pipeline routes on.
 
 ## Step 6 - Draft (only if accepted)
 
